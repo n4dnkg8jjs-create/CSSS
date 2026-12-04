@@ -16,18 +16,108 @@ Run:
 
 from __future__ import annotations
 
+import functools
+import hmac
+import os
 import random
+import secrets
+import sys
 import threading
 import time
 from pathlib import Path
 
 import requests
-from flask import Flask, jsonify, request, send_from_directory
+from flask import (Flask, jsonify, redirect, render_template_string, request,
+                   send_from_directory, session)
 
 import content_sync as cs
 
 app = Flask(__name__)
 HERE = Path(__file__).resolve().parent
+
+
+# --------------------------------------------------------------------------- #
+# Minimal .env loader (no dependency) + authentication
+# --------------------------------------------------------------------------- #
+def _load_dotenv(path: str = ".env") -> None:
+    p = Path(path)
+    if not p.exists():
+        return
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        os.environ.setdefault(key.strip(), val.strip())
+
+
+_load_dotenv()
+# Secret used to sign the login session cookie. Random per start unless pinned
+# (a new value just means everyone re-enters the code after a restart).
+app.secret_key = os.environ.get("PANEL_SECRET_KEY") or secrets.token_hex(32)
+# The access code is read from the environment, never hardcoded (this is public
+# source). Set PANEL_ACCESS_CODE in your shell or a local .env file.
+ACCESS_CODE = os.environ.get("PANEL_ACCESS_CODE")
+
+
+def require_auth(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get("authed"):
+            if request.path.startswith("/api/"):
+                return jsonify(error="Not authenticated."), 401
+            return redirect("/login")
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+LOGIN_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Content Sync · Sign in</title><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;
+ font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+ background:radial-gradient(1000px 600px at 70% -10%,#15203400,#0b0f17),#0b0f17;color:#e7edf6}
+.card{width:320px;background:linear-gradient(180deg,#121825,#0e141f);
+ border:1px solid #1f2a3c;border-radius:14px;padding:26px}
+.logo{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;
+ background:linear-gradient(145deg,#5b8cff,#3f6fe0);font-size:20px;margin-bottom:16px}
+h1{font-size:16px;margin:0 0 4px}p{color:#8a99b0;font-size:12.5px;margin:0 0 18px}
+label{display:block;font-size:12px;color:#8a99b0;margin:0 0 6px}
+input{width:100%;box-sizing:border-box;background:#0a0f18;border:1px solid #1f2a3c;
+ color:#e7edf6;border-radius:10px;padding:11px 12px;font:inherit;outline:none}
+input:focus{border-color:#5b8cff;box-shadow:0 0 0 3px #5b8cff22}
+button{width:100%;margin-top:14px;border:none;border-radius:10px;padding:11px;
+ font:inherit;font-weight:600;color:#fff;cursor:pointer;
+ background:linear-gradient(145deg,#7aa2ff,#5b8cff)}
+.err{color:#f87171;font-size:12.5px;margin-top:12px;min-height:16px}
+</style></head><body>
+<form class="card" method="post" action="/login">
+<div class="logo">&#8644;</div>
+<h1>Content Synchronization</h1>
+<p>Enter your access code to open the panel.</p>
+<label for="code">Access code</label>
+<input type="password" id="code" name="code" autofocus autocomplete="off"/>
+<button type="submit">Sign in</button>
+<div class="err">{{ error }}</div>
+</form></body></html>"""
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    error = ""
+    if request.method == "POST":
+        code = request.form.get("code", "")
+        if ACCESS_CODE and hmac.compare_digest(code, ACCESS_CODE):
+            session["authed"] = True
+            return redirect("/")
+        error = "Incorrect access code."
+    return render_template_string(LOGIN_HTML, error=error)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect("/login")
 
 # --------------------------------------------------------------------------- #
 # Job state (single run at a time; this is a local admin tool)
@@ -100,6 +190,7 @@ def run_sync(urls: list[str], cfg: dict) -> None:
 # Routes
 # --------------------------------------------------------------------------- #
 @app.get("/")
+@require_auth
 def index():
     # Prefer the packed/obfuscated build when present; fall back to source.
     page = "admin.min.html" if (HERE / "admin.min.html").exists() else "admin.html"
@@ -107,6 +198,7 @@ def index():
 
 
 @app.post("/api/sync")
+@require_auth
 def api_sync():
     with _lock:
         if _job["running"]:
@@ -160,6 +252,7 @@ def api_sync():
 
 
 @app.get("/api/status")
+@require_auth
 def api_status():
     with _lock:
         snap = {k: v for k, v in _job.items()}
@@ -168,6 +261,7 @@ def api_status():
 
 
 @app.post("/api/stop")
+@require_auth
 def api_stop():
     with _lock:
         if _job["running"]:
@@ -176,6 +270,7 @@ def api_stop():
 
 
 @app.get("/api/files")
+@require_auth
 def api_files():
     def listing(d: Path):
         if not d.exists():
@@ -189,5 +284,14 @@ def api_files():
 
 
 if __name__ == "__main__":
-    print("Content Sync admin panel -> http://127.0.0.1:8000")
+    if not ACCESS_CODE:
+        print(
+            "ERROR: PANEL_ACCESS_CODE is not set, so the panel would be unprotected.\n"
+            "Set it before starting, e.g.:\n"
+            "    echo 'PANEL_ACCESS_CODE=your-code-here' > .env\n"
+            "    python3 app.py",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+    print("Content Sync admin panel -> http://127.0.0.1:8000  (login required)")
     app.run(host="127.0.0.1", port=8000, debug=False)

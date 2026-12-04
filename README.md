@@ -36,13 +36,22 @@ verification — unsafe, internal certs only), `--encrypt` (AES-256-GCM at rest)
 
 ## Web admin panel
 
+The panel is **login-protected**. Set an access code before starting (it is read
+from the environment, never hardcoded):
+
 ```bash
-python3 app.py        # serves http://127.0.0.1:8000
+cp .env.example .env        # then edit .env and set PANEL_ACCESS_CODE
+python3 app.py              # serves http://127.0.0.1:8000 (login required)
 ```
+
+`.env` is gitignored, so your code is never committed. The server refuses to
+start without `PANEL_ACCESS_CODE` set, and every route (page + API) is checked
+server-side, so the API cannot be hit without signing in.
 
 Every CLI feature is a control in the panel: URL list, User-Agent + rotation,
 robots.txt, TLS toggle, encryption + passphrase, hide-URLs-in-log, retries,
-backoff, delays, timeout, with a live progress/status view.
+backoff, delays, timeout, with a live progress/status view. Nothing is fetched
+until you press **Start sync**.
 
 ## Security notes
 
