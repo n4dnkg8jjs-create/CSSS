@@ -1,0 +1,54 @@
+# Content Synchronization Service
+
+Fetches a list of URLs and archives them locally: direct file links are
+streamed into `assets/`, webpages are saved as HTML into `pages/`. Built for
+resilient, polite archival of sites you are authorized to pull (e.g. your own
+documentation sites).
+
+## Components
+
+| File | Purpose |
+|------|---------|
+| `content_sync.py` | The sync engine + CLI |
+| `app.py` | Flask backend for the web admin panel |
+| `admin.html` | Admin panel (readable source) |
+| `admin.min.html` | Packed/minified build served to users (regenerate with `build.py`) |
+| `build.py` | Produces `admin.min.html` from `admin.html` |
+| `secure_store.py` | AES-256-GCM encryption helpers |
+| `decrypt.py` | Recovers encrypted `.enc` files |
+
+## Install
+
+```bash
+pip install requests flask cryptography rjsmin rcssmin
+```
+
+## CLI usage
+
+```bash
+python3 content_sync.py https://docs.example.com https://docs.example.com/guide.pdf
+python3 content_sync.py --url-file urls.txt --rotate-user-agent --encrypt
+```
+
+Key flags: `--rotate-user-agent`, `--ignore-robots`, `--insecure` (disables TLS
+verification — unsafe, internal certs only), `--encrypt` (AES-256-GCM at rest),
+`--no-url-log`, plus `--retries`, `--backoff`, `--delay-min/-max`, `--timeout`.
+
+## Web admin panel
+
+```bash
+python3 app.py        # serves http://127.0.0.1:8000
+```
+
+Every CLI feature is a control in the panel: URL list, User-Agent + rotation,
+robots.txt, TLS toggle, encryption + passphrase, hide-URLs-in-log, retries,
+backoff, delays, timeout, with a live progress/status view.
+
+## Security notes
+
+- **Encryption at rest:** with a passphrase, downloads are AES-256-GCM encrypted
+  (`.enc`); output dirs are `0700`, files `0600`. Lost passphrase = unrecoverable
+  data. Recover with `python3 decrypt.py pages/*.enc`.
+- **The panel has no authentication** and binds to `127.0.0.1` only. Do not
+  expose it on a shared or public network without adding an auth gate first.
+- Respect the terms of service and `robots.txt` of any site you fetch.

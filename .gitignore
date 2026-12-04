@@ -1,0 +1,18 @@
+# Synced content - never commit archived data
+assets/
+pages/
+decrypted/
+sync_log.txt
+server.log
+*.enc
+
+# Local/runtime
+__pycache__/
+*.pyc
+.venv/
+venv/
+*_preview.png
+
+# Secrets - never commit a passphrase or env file
+.env
+*.key
