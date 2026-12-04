@@ -293,5 +293,9 @@ if __name__ == "__main__":
             file=sys.stderr,
         )
         raise SystemExit(1)
+    # Bind host: 127.0.0.1 for a direct run. In Docker set PANEL_HOST=0.0.0.0
+    # and publish the port only to the host's loopback (-p 127.0.0.1:8000:8000),
+    # so the panel stays reachable only from the host machine, never the LAN.
+    host = os.environ.get("PANEL_HOST", "127.0.0.1")
     print("Content Sync admin panel -> http://127.0.0.1:8000  (login required)")
-    app.run(host="127.0.0.1", port=8000, debug=False)
+    app.run(host=host, port=8000, debug=False)

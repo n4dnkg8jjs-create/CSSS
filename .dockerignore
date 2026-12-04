@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+assets/
+pages/
+decrypted/
+sync_log.txt
+server.log
+*_preview.png
+__pycache__/
+*.pyc
+.venv/
+venv/

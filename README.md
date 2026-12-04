@@ -53,6 +53,28 @@ robots.txt, TLS toggle, encryption + passphrase, hide-URLs-in-log, retries,
 backoff, delays, timeout, with a live progress/status view. Nothing is fetched
 until you press **Start sync**.
 
+## Run with Docker (local)
+
+Runs the panel in a container, published **only to your machine's loopback**
+(`127.0.0.1`) — not reachable from the network. Requires Docker installed.
+
+```bash
+cp .env.example .env     # set PANEL_ACCESS_CODE in .env
+docker compose up --build
+```
+
+Open http://127.0.0.1:8000 and sign in. Your archived files appear in `./assets`
+and `./pages` on the host (mounted into the container). Stop with:
+
+```bash
+docker compose down
+```
+
+The container listens on `0.0.0.0` internally, but `docker-compose.yml` publishes
+the port as `127.0.0.1:8000:8000`, so it stays host-only. Do **not** change that
+to `8000:8000` (that would expose it on your LAN). This image is for local use;
+it is not a public-hosting configuration.
+
 ## Security notes
 
 - **Encryption at rest:** with a passphrase, downloads are AES-256-GCM encrypted

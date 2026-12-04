@@ -1,0 +1,13 @@
+services:
+  content-sync:
+    build: .
+    image: content-sync
+    env_file:
+      - .env            # must contain PANEL_ACCESS_CODE (see .env.example)
+    environment:
+      - PANEL_HOST=0.0.0.0
+    ports:
+      - "127.0.0.1:8000:8000"   # host loopback only — not reachable from the LAN
+    volumes:
+      - ./assets:/app/assets    # your archived files live here on the host
+      - ./pages:/app/pages
