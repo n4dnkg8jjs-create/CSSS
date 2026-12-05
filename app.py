@@ -171,7 +171,7 @@ def run_sync(urls: list[str], cfg: dict) -> None:
             if not ok:
                 entry.update(status="BLOCKED", bytes=0, error=reason)
             elif not cfg["ignore_robots"] and not cs.robots_allows(
-                session, url, cfg["user_agent"]
+                session, url, cfg["user_agent"], cfg["timeout"]
             ):
                 entry.update(status="SKIPPED_ROBOTS", bytes=0)
             else:
