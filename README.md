@@ -55,18 +55,21 @@ until you press **Start sync**.
 
 ## Website viewer
 
-The web panel includes an interactive viewer for public websites. Employees can
-enter an HTTP or HTTPS address, open it in the panel, and expand the viewer to
-full screen. Private and internal hosts are blocked as starting addresses. Links
-and redirects inside a site follow normal browser behavior.
+The web panel includes an interactive viewer for public websites. Viewer pages and
+their HTTP requests pass through the Render service so the DNS setting can apply
+to the page and its resources. Private and internal destinations are rejected on
+each proxy request. The viewer can expand to full screen.
 
-To restrict viewer start addresses to the same domains used by the sync crawler,
-set `WEBSITE_VIEWER_ALLOWLIST_ONLY=1`; the service then checks URLs against
-`FETCH_ALLOWLIST`. This setting is separate from the hosted sync crawler's
-existing allowlist enforcement.
+The **DNS over HTTPS** switch resolves website names through Cloudflare's DoH
+endpoint by default. Set `VIEWER_DOH_ENDPOINT` to another HTTPS JSON DoH endpoint
+if you use a different resolver. With DoH disabled, the Render host resolver is
+used. DoH encrypts DNS queries from Render to the resolver; Render still receives
+the page requests. Use `WEBSITE_VIEWER_ALLOWLIST_ONLY=1` to restrict all viewer
+requests to domains in `FETCH_ALLOWLIST`.
 
-Some websites send browser headers that prevent them from being embedded; those
-sites may show a blank viewer. The viewer runs the site in a sandboxed frame.
+The proxy supports ordinary HTML, CSS, forms, and many fetch/XHR calls. Some
+sites that rely on WebSockets, service workers, strict browser-origin behavior,
+or anti-embedding controls may not work in the viewer.
 
 ## Run with Docker (local)
 
