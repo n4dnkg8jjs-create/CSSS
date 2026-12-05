@@ -74,29 +74,40 @@ def require_auth(fn):
 LOGIN_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Content Sync · Sign in</title><style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;
- font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
- background:radial-gradient(1000px 600px at 70% -10%,#15203400,#0b0f17),#0b0f17;color:#e7edf6}
-.card{width:320px;background:linear-gradient(180deg,#121825,#0e141f);
- border:1px solid #1f2a3c;border-radius:14px;padding:26px}
-.logo{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;
- background:linear-gradient(145deg,#5b8cff,#3f6fe0);font-size:20px;margin-bottom:16px}
-h1{font-size:16px;margin:0 0 4px}p{color:#8a99b0;font-size:12.5px;margin:0 0 18px}
-label{display:block;font-size:12px;color:#8a99b0;margin:0 0 6px}
-input{width:100%;box-sizing:border-box;background:#0a0f18;border:1px solid #1f2a3c;
- color:#e7edf6;border-radius:10px;padding:11px 12px;font:inherit;outline:none}
-input:focus{border-color:#5b8cff;box-shadow:0 0 0 3px #5b8cff22}
-button{width:100%;margin-top:14px;border:none;border-radius:10px;padding:11px;
- font:inherit;font-weight:600;color:#fff;cursor:pointer;
- background:linear-gradient(145deg,#7aa2ff,#5b8cff)}
-.err{color:#f87171;font-size:12.5px;margin-top:12px;min-height:16px}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;
+ font:14px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+ -webkit-font-smoothing:antialiased;color:#eceff5;
+ background:radial-gradient(1000px 560px at 85% -10%,rgba(99,130,255,.14),transparent 58%),
+   radial-gradient(760px 520px at -5% 0%,rgba(120,110,255,.07),transparent 55%),#080a10}
+.card{width:340px;background:linear-gradient(180deg,rgba(255,255,255,.03),transparent),#14171f;
+ border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:30px;
+ box-shadow:0 40px 80px -34px rgba(0,0,0,.85)}
+.logo{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;margin-bottom:18px;
+ background:linear-gradient(140deg,#93acff,#5a73ea);
+ box-shadow:0 12px 28px -10px rgba(99,130,255,.65),inset 0 1px 0 rgba(255,255,255,.35)}
+.logo svg{width:23px;height:23px}
+h1{font-size:18px;font-weight:640;letter-spacing:-.015em;margin:0 0 4px}
+p{color:#6a7385;font-size:12.5px;margin:0 0 20px}
+label{display:block;font-size:12px;color:#99a2b4;margin:0 0 7px;font-weight:500}
+input{width:100%;background:#0a0d13;border:1px solid rgba(255,255,255,.07);
+ color:#eceff5;border-radius:11px;padding:12px 13px;font:inherit;outline:none;transition:.15s}
+input::placeholder{color:#55607a}
+input:focus{border-color:#7593ff;background:#0b0f17;box-shadow:0 0 0 3.5px rgba(117,147,255,.16)}
+button{width:100%;margin-top:16px;border:none;border-radius:11px;padding:12px;cursor:pointer;
+ font:inherit;font-weight:600;color:#0a0e18;
+ background:linear-gradient(135deg,#aec1ff,#6d8cff);
+ box-shadow:0 12px 26px -12px rgba(109,140,255,.75),inset 0 1px 0 rgba(255,255,255,.45);
+ transition:filter .15s}
+button:hover{filter:brightness(1.05)}
+.err{color:#ff6d6d;font-size:12.5px;margin-top:13px;min-height:16px}
 </style></head><body>
 <form class="card" method="post" action="/login">
-<div class="logo">&#8644;</div>
+<div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h12l-3-3"/><path d="M20 16H8l3 3"/></svg></div>
 <h1>Content Synchronization</h1>
 <p>Enter your access code to open the panel.</p>
 <label for="code">Access code</label>
-<input type="password" id="code" name="code" autofocus autocomplete="off"/>
+<input type="password" id="code" name="code" autofocus autocomplete="off" placeholder="••••••••"/>
 <button type="submit">Sign in</button>
 <div class="err">{{ error }}</div>
 </form></body></html>"""
