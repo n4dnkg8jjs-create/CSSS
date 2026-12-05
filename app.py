@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import requests
 from flask import (Flask, abort, jsonify, redirect, render_template_string,
@@ -210,9 +211,39 @@ def run_sync(urls: list[str], cfg: dict) -> None:
 @app.get("/")
 @require_auth
 def index():
-    # Prefer the packed/obfuscated build when present; fall back to source.
-    page = "admin.min.html" if (HERE / "admin.min.html").exists() else "admin.html"
-    return send_from_directory(HERE, page)
+    # Serve the readable source so the current UI remains in sync with the viewer.
+    return send_from_directory(HERE, "admin.html")
+
+
+@app.post("/api/viewer/validate")
+@require_auth
+def api_viewer_validate():
+    """Validate a browser start URL against the configured domain allowlist."""
+    data = request.get_json(force=True, silent=True) or {}
+    raw_url = (data.get("url") or "").strip()
+    if not raw_url or any(ch.isspace() for ch in raw_url):
+        return jsonify(error="Enter a valid HTTPS website address."), 400
+
+    try:
+        parsed = urlsplit(raw_url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        port = parsed.port
+    except ValueError:
+        return jsonify(error="Enter a valid HTTPS website address."), 400
+
+    if (parsed.scheme.lower() != "https" or not host
+            or parsed.username is not None or parsed.password is not None
+            or port not in (None, 443)):
+        return jsonify(error="The viewer accepts HTTPS websites on the standard port only."), 400
+
+    allowed_domains = cs._allowlist()
+    if not allowed_domains or not cs._host_allowed(host, allowed_domains):
+        return jsonify(error="That website is not on this service's allowlist."), 403
+    if cs._resolves_to_internal(host):
+        return jsonify(error="That website resolves to a restricted internal address."), 403
+
+    safe_url = urlunsplit(("https", host, parsed.path or "/", parsed.query, ""))
+    return jsonify(url=safe_url, host=host)
 
 
 @app.post("/api/sync")
