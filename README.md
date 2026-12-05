@@ -12,7 +12,7 @@ documentation sites).
 | `content_sync.py` | The sync engine + CLI |
 | `app.py` | Flask backend for the web admin panel |
 | `admin.html` | Admin panel (readable source) |
-| `admin.min.html` | Packed/minified build served to users (regenerate with `build.py`) |
+| `admin.min.html` | Legacy packed build; the app serves `admin.html` |
 | `build.py` | Produces `admin.min.html` from `admin.html` |
 | `secure_store.py` | AES-256-GCM encryption helpers |
 | `decrypt.py` | Recovers encrypted `.enc` files |
@@ -52,6 +52,24 @@ Every CLI feature is a control in the panel: URL list, User-Agent + rotation,
 robots.txt, TLS toggle, encryption + passphrase, hide-URLs-in-log, retries,
 backoff, delays, timeout, with a live progress/status view. Nothing is fetched
 until you press **Start sync**.
+
+## Website viewer
+
+The web panel includes an interactive viewer for public websites. Viewer pages and
+their HTTP requests pass through the Render service so the DNS setting can apply
+to the page and its resources. Private and internal destinations are rejected on
+each proxy request. The viewer can expand to full screen.
+
+The **DNS over HTTPS** switch resolves website names through Cloudflare's DoH
+endpoint by default. Set `VIEWER_DOH_ENDPOINT` to another HTTPS JSON DoH endpoint
+if you use a different resolver. With DoH disabled, the Render host resolver is
+used. DoH encrypts DNS queries from Render to the resolver; Render still receives
+the page requests. Use `WEBSITE_VIEWER_ALLOWLIST_ONLY=1` to restrict all viewer
+requests to domains in `FETCH_ALLOWLIST`.
+
+The proxy supports ordinary HTML, CSS, forms, and many fetch/XHR calls. Some
+sites that rely on WebSockets, service workers, strict browser-origin behavior,
+or anti-embedding controls may not work in the viewer.
 
 ## Run with Docker (local)
 

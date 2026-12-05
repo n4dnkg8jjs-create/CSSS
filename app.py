@@ -17,17 +17,26 @@ Run:
 from __future__ import annotations
 
 import functools
+import html
+import ipaddress
+import json
 import hmac
 import os
 import random
+import re
 import secrets
+import socket
 import sys
 import threading
 import time
 from pathlib import Path
+from html.parser import HTMLParser
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 import requests
-from flask import (Flask, abort, jsonify, redirect, render_template_string,
+import urllib3
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from flask import (Flask, abort, jsonify, make_response, redirect, render_template_string,
                    request, send_from_directory, session)
 
 import content_sync as cs
@@ -170,7 +179,7 @@ def run_sync(urls: list[str], cfg: dict) -> None:
             if not ok:
                 entry.update(status="BLOCKED", bytes=0, error=reason)
             elif not cfg["ignore_robots"] and not cs.robots_allows(
-                session, url, cfg["user_agent"]
+                session, url, cfg["user_agent"], cfg["timeout"]
             ):
                 entry.update(status="SKIPPED_ROBOTS", bytes=0)
             else:
@@ -210,10 +219,433 @@ def run_sync(urls: list[str], cfg: dict) -> None:
 @app.get("/")
 @require_auth
 def index():
-    # Prefer the packed/obfuscated build when present; fall back to source.
-    page = "admin.min.html" if (HERE / "admin.min.html").exists() else "admin.html"
-    return send_from_directory(HERE, page)
+    # Serve the readable source so the current UI remains in sync with the viewer.
+    return send_from_directory(HERE, "admin.html")
 
+
+
+# --------------------------------------------------------------------------- #
+# Render-side website viewer
+# --------------------------------------------------------------------------- #
+_VIEWER_DOH_ENDPOINT = os.environ.get(
+    "VIEWER_DOH_ENDPOINT", "https://cloudflare-dns.com/dns-query"
+)
+_viewer_signer = URLSafeTimedSerializer(app.secret_key, salt="csss-website-viewer")
+_viewer_sessions: dict[str, dict] = {}
+_viewer_sessions_lock = threading.Lock()
+_viewer_dns_cache: dict[tuple[str, bool], tuple[float, list[str]]] = {}
+_viewer_dns_lock = threading.Lock()
+
+
+class ViewerProxyError(Exception):
+    def __init__(self, message: str, status: int = 502):
+        super().__init__(message)
+        self.status = status
+
+
+def _is_public_ip(value: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return ip.is_global
+
+
+def _resolve_viewer_host(host: str, doh: bool) -> list[str]:
+    """Resolve and pin a public address, optionally using DNS-over-HTTPS."""
+    key = (host.lower().rstrip("."), doh)
+    now = time.monotonic()
+    with _viewer_dns_lock:
+        cached = _viewer_dns_cache.get(key)
+        if cached and cached[0] > now:
+            return list(cached[1])
+
+    ttl = 300
+    try:
+        literal = ipaddress.ip_address(host)
+        candidates = [str(literal)]
+    except ValueError:
+        candidates = []
+        if doh:
+            if urlsplit(_VIEWER_DOH_ENDPOINT).scheme != "https":
+                raise ViewerProxyError("The configured DoH resolver must use HTTPS.", 503)
+            try:
+                min_ttl = 300
+                for record_type in ("A", "AAAA"):
+                    response = requests.get(
+                        _VIEWER_DOH_ENDPOINT,
+                        params={"name": host, "type": record_type},
+                        headers={"accept": "application/dns-json"},
+                        timeout=6,
+                    )
+                    response.raise_for_status()
+                    payload = response.json()
+                    if payload.get("Status") != 0:
+                        continue
+                    for answer in payload.get("Answer", []):
+                        address = answer.get("data", "")
+                        try:
+                            ipaddress.ip_address(address)
+                        except ValueError:
+                            continue
+                        candidates.append(address)
+                        min_ttl = min(min_ttl, max(30, int(answer.get("TTL", 300))))
+                ttl = min_ttl
+            except (requests.RequestException, ValueError, TypeError) as exc:
+                raise ViewerProxyError("Secure DNS lookup failed. Try again or turn DoH off.") from exc
+        else:
+            try:
+                candidates = [
+                    item[4][0]
+                    for item in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+                ]
+                ttl = 60
+            except socket.gaierror as exc:
+                raise ViewerProxyError("The website address could not be resolved.", 400) from exc
+
+    if not candidates:
+        raise ViewerProxyError("The website address has no public DNS records.", 400)
+    public = list(dict.fromkeys(address for address in candidates if _is_public_ip(address)))
+    if not public:
+        raise ViewerProxyError("Private and internal network addresses are blocked.", 403)
+    with _viewer_dns_lock:
+        _viewer_dns_cache[key] = (now + ttl, public)
+    return public
+
+
+def _normalize_viewer_url(value: str, doh: bool, check_dns: bool = True) -> tuple[str, str]:
+    if not value or any(ch.isspace() for ch in value):
+        raise ValueError("Enter a valid HTTP or HTTPS website address.")
+    try:
+        parsed = urlsplit(value)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Enter a valid HTTP or HTTPS website address.") from exc
+    scheme = parsed.scheme.lower()
+    if (scheme not in ("http", "https") or not host
+            or parsed.username is not None or parsed.password is not None
+            or (scheme == "https" and port not in (None, 443))
+            or (scheme == "http" and port not in (None, 80))):
+        raise ValueError("Enter an HTTP or HTTPS website on its standard port.")
+
+    if os.environ.get("WEBSITE_VIEWER_ALLOWLIST_ONLY") == "1":
+        allowed_domains = cs._allowlist()
+        if not allowed_domains or not cs._host_allowed(host, allowed_domains):
+            raise PermissionError("That website is not on this service's allowlist.")
+
+    if check_dns:
+        _resolve_viewer_host(host, doh)
+    path = parsed.path or "/"
+    return urlunsplit((scheme, host, path, parsed.query, "")), host
+
+
+def _viewer_proxy_prefix(url: str, token: str, doh: bool) -> str:
+    parsed = urlsplit(url)
+    host = quote(parsed.hostname or "", safe=".-")
+    return f"/api/viewer/proxy/{token}/{int(doh)}/{parsed.scheme}/{host}"
+
+
+def _viewer_proxy_url(url: str, token: str, doh: bool) -> str:
+    parsed = urlsplit(url)
+    path = quote(parsed.path or "/", safe="/%:@!$&'()*+,;=-._~")
+    result = _viewer_proxy_prefix(url, token, doh) + path
+    return result + ("?" + parsed.query if parsed.query else "")
+
+
+def _rewrite_css(text: str, page_url: str, token: str, doh: bool) -> str:
+    def replace_url(match):
+        raw = match.group(2).strip()
+        if not raw or raw.startswith(("data:", "blob:", "javascript:", "#")):
+            return match.group(0)
+        return "url('" + _viewer_proxy_url(urljoin(page_url, raw), token, doh) + "')"
+    text = re.sub(r"url\(\s*(['\"]?)(.*?)\1\s*\)", replace_url, text, flags=re.I)
+    def replace_import(match):
+        raw = match.group(2).strip()
+        if raw.startswith(("data:", "blob:", "#")):
+            return match.group(0)
+        return match.group(1) + "'" + _viewer_proxy_url(urljoin(page_url, raw), token, doh) + "'"
+    return re.sub(r"(@import\s+)(['\"])(.*?)\2", replace_import, text, flags=re.I)
+
+
+class _ViewerHTMLRewriter(HTMLParser):
+    URL_ATTRIBUTES = {"src", "href", "action", "poster", "formaction", "cite",
+                      "data", "xlink:href", "background"}
+
+    def __init__(self, page_url: str, token: str, doh: bool):
+        super().__init__(convert_charrefs=False)
+        self.page_url = page_url
+        self.token = token
+        self.doh = doh
+        self.output: list[str] = []
+        self.injected = False
+        self.base_url = _viewer_proxy_url(urljoin(page_url, "./"), token, doh)
+
+    def _inject(self):
+        if self.injected:
+            return
+        self.injected = True
+        self.output.append('<base href="' + html.escape(self.base_url, quote=True) + '">')
+        prefix = json.dumps(_viewer_proxy_prefix(self.page_url, self.token, self.doh))
+        remote = json.dumps(urlunsplit((*urlsplit(self.page_url)[:2], "/", "", "")))
+        shim = """<script>(function(){const p=%s,b=%s;function u(v){try{const x=new URL(typeof v==="string"?v:v.url,b);if(x.protocol!=="http:"&&x.protocol!=="https:")return v;return p+"/"+x.protocol.slice(0,-1)+"/"+encodeURIComponent(x.hostname)+x.pathname+x.search}catch(e){return v}}const f=window.fetch;window.fetch=function(i,o){try{return f.call(this,new Request(u(i),i instanceof Request?i:undefined),o)}catch(e){return f.call(this,u(i),o)}};const x=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,v){const a=Array.prototype.slice.call(arguments);a[1]=u(v);return x.apply(this,a)}})();</script>""" % (prefix, remote)
+        self.output.append(shim)
+
+    def _rewrite_value(self, name: str, value: str) -> str:
+        if name in self.URL_ATTRIBUTES:
+            if value.startswith(("data:", "blob:", "javascript:", "mailto:", "tel:", "#")):
+                return value
+            return _viewer_proxy_url(urljoin(self.page_url, value), self.token, self.doh)
+        if name == "srcset":
+            if value.strip().lower().startswith("data:"):
+                return value
+            items = []
+            for item in value.split(","):
+                parts = item.strip().split()
+                if parts:
+                    parts[0] = _viewer_proxy_url(urljoin(self.page_url, parts[0]), self.token, self.doh)
+                items.append(" ".join(parts))
+            return ", ".join(items)
+        if name == "style":
+            return _rewrite_css(value, self.page_url, self.token, self.doh)
+        return value
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("head", "body"):
+            self._inject()
+        rewritten = []
+        for name, value in attrs:
+            if name.lower() in ("integrity", "crossorigin"):
+                continue
+            if name.lower() == "target":
+                value = "_self"
+            if name.lower() == "href" and tag.lower() == "base":
+                value = self.base_url
+            elif value is not None:
+                value = self._rewrite_value(name.lower(), value)
+            rewritten.append((name, value))
+        attr_text = "".join(
+            " " + name if value is None else
+            " " + name + '="' + html.escape(value, quote=True) + '"'
+            for name, value in rewritten
+        )
+        self.output.append("<" + tag + attr_text + ">")
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag.lower() not in {"area", "base", "br", "col", "embed", "hr", "img",
+                               "input", "link", "meta", "param", "source", "track", "wbr"}:
+            self.output.append("</" + tag + ">")
+
+    def handle_endtag(self, tag):
+        self.output.append("</" + tag + ">")
+
+    def handle_data(self, data):
+        self.output.append(data)
+
+    def handle_entityref(self, name):
+        self.output.append("&" + name + ";")
+
+    def handle_charref(self, name):
+        self.output.append("&#" + name + ";")
+
+    def handle_comment(self, data):
+        self.output.append("<!--" + data + "-->")
+
+    def handle_decl(self, decl):
+        self.output.append("<!" + decl + ">")
+
+    def get_html(self) -> str:
+        if not self.injected:
+            self._inject()
+        return "".join(self.output)
+
+
+class _PinnedDNSAdapter(requests.adapters.HTTPAdapter):
+    """Connect to a resolved IP while preserving the URL host for HTTP and TLS."""
+    def __init__(self, hostname: str, address: str):
+        self.hostname = hostname
+        self.address = address
+        super().__init__(max_retries=0)
+
+    def _pool(self, url: str):
+        parsed = urlsplit(url)
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        if parsed.scheme == "https":
+            return urllib3.HTTPSConnectionPool(
+                self.address, port=port, server_hostname=self.hostname,
+                assert_hostname=self.hostname,
+            )
+        return urllib3.HTTPConnectionPool(self.address, port=port)
+
+    def get_connection(self, url, proxies=None):
+        return self._pool(url)
+
+    def get_connection_with_tls_context(self, request, verify, proxies=None, cert=None):
+        return self._pool(request.url)
+
+    def send(self, request, **kwargs):
+        request.headers["Host"] = self.hostname
+        return super().send(request, **kwargs)
+
+
+def _viewer_session(token: str) -> requests.Session:
+    try:
+        session_id = _viewer_signer.loads(token, max_age=7200)
+    except (BadSignature, SignatureExpired) as exc:
+        raise ViewerProxyError("This viewer session expired. Open the site again.", 401) from exc
+    now = time.time()
+    with _viewer_sessions_lock:
+        expired = [key for key, value in _viewer_sessions.items()
+                   if now - value["created"] > 7200]
+        for key in expired:
+            _viewer_sessions.pop(key)["session"].close()
+        if session_id not in _viewer_sessions:
+            client = requests.Session()
+            client.trust_env = False
+            _viewer_sessions[session_id] = {"created": now, "session": client}
+        return _viewer_sessions[session_id]["session"]
+
+
+def _rewrite_proxy_html(body: bytes, content_type: str, url: str,
+                        token: str, doh: bool) -> bytes:
+    charset_match = re.search(r"charset=([\w.-]+)", content_type, flags=re.I)
+    charset = charset_match.group(1) if charset_match else "utf-8"
+    try:
+        source = body.decode(charset, errors="replace")
+    except LookupError:
+        source = body.decode("utf-8", errors="replace")
+    parser = _ViewerHTMLRewriter(url, token, doh)
+    parser.feed(source)
+    parser.close()
+    return parser.get_html().encode("utf-8")
+
+
+@app.post("/api/viewer/validate")
+@require_auth
+def api_viewer_validate():
+    """Validate a viewer URL and create a short-lived, authenticated proxy session."""
+    data = request.get_json(force=True, silent=True) or {}
+    raw_url = (data.get("url") or "").strip()
+    doh = data.get("doh") is True
+    try:
+        url, host = _normalize_viewer_url(raw_url, doh, check_dns=True)
+    except PermissionError as exc:
+        return jsonify(error=str(exc)), 403
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except ViewerProxyError as exc:
+        return jsonify(error=str(exc)), exc.status
+
+    token = _viewer_signer.dumps(secrets.token_urlsafe(18))
+    return jsonify(url=url, host=host, proxy_url=_viewer_proxy_url(url, token, doh))
+
+
+@app.route("/api/viewer/proxy/<token>/<int:doh>/<scheme>/<host>/",
+           defaults={"subpath": ""}, methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+@app.route("/api/viewer/proxy/<token>/<int:doh>/<scheme>/<host>/<path:subpath>",
+           methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+def api_viewer_proxy(token, doh, scheme, host, subpath):
+    if doh not in (0, 1):
+        abort(404)
+    if request.method == "OPTIONS":
+        response = make_response("", 204)
+        response.headers["Access-Control-Allow-Origin"] = "null"
+        response.headers["Access-Control-Allow-Methods"] = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = request.headers.get(
+            "Access-Control-Request-Headers", "Content-Type"
+        )
+        response.headers["Access-Control-Max-Age"] = "600"
+        return response
+    if request.content_length and request.content_length > 5 * 1024 * 1024:
+        return jsonify(error="Viewer request body is too large."), 413
+
+    path = "/" + subpath
+    target_url = urlunsplit((scheme, host, path, request.query_string.decode("latin-1"), ""))
+    method = request.method.upper()
+    body = request.get_data(cache=False) if method not in ("GET", "HEAD") else None
+    headers = {"User-Agent": "CSSS-Website-Viewer/1.0"}
+    for name in ("Accept", "Accept-Language", "Content-Type", "Range",
+                 "If-None-Match", "If-Modified-Since"):
+        if request.headers.get(name):
+            headers[name] = request.headers[name]
+
+    try:
+        upstream_session = _viewer_session(token)
+        current = target_url
+        upstream = None
+        for redirect_count in range(6):
+            current, current_host = _normalize_viewer_url(current, bool(doh), check_dns=False)
+            addresses = _resolve_viewer_host(current_host, bool(doh))
+            last_error = None
+            for address in addresses:
+                adapter = _PinnedDNSAdapter(current_host, address)
+                upstream_session.mount("https://", adapter)
+                upstream_session.mount("http://", adapter)
+                try:
+                    upstream = upstream_session.request(
+                        method, current, headers=headers, data=body,
+                        timeout=(6, 20), allow_redirects=False,
+                    )
+                    last_error = None
+                    break
+                except requests.RequestException as exc:
+                    last_error = exc
+            if last_error:
+                raise ViewerProxyError("The website could not be reached.", 502) from last_error
+            if upstream.status_code not in (301, 302, 303, 307, 308):
+                break
+            location = upstream.headers.get("Location")
+            if not location:
+                break
+            next_url = urljoin(current, location)
+            upstream.close()
+            if upstream.status_code in (301, 302, 303) and method not in ("GET", "HEAD"):
+                method, body = "GET", None
+            current = next_url
+        else:
+            raise ViewerProxyError("The website redirected too many times.", 502)
+
+        if upstream is None:
+            raise ViewerProxyError("The website could not be reached.", 502)
+        content_type = upstream.headers.get("Content-Type", "application/octet-stream")
+        response_body = upstream.content
+        if "text/html" in content_type.lower():
+            response_body = _rewrite_proxy_html(response_body, content_type, current, token, bool(doh))
+        elif "text/css" in content_type.lower():
+            response_body = _rewrite_css(response_body.decode("utf-8", errors="replace"),
+                                         current, token, bool(doh)).encode("utf-8")
+
+        response = make_response(response_body, upstream.status_code)
+        response.headers["Access-Control-Allow-Origin"] = "null"
+        response.headers["Cache-Control"] = "private, no-store"
+        for name in ("Content-Type", "Content-Range", "Accept-Ranges", "ETag",
+                     "Last-Modified", "Content-Disposition"):
+            value = upstream.headers.get(name)
+            if value:
+                response.headers[name] = value
+        return response
+    except PermissionError as exc:
+        response = jsonify(error=str(exc))
+        response.status_code = 403
+        response.headers["Access-Control-Allow-Origin"] = "null"
+        return response
+    except ValueError as exc:
+        response = jsonify(error=str(exc))
+        response.status_code = 400
+        response.headers["Access-Control-Allow-Origin"] = "null"
+        return response
+    except ViewerProxyError as exc:
+        response = jsonify(error=str(exc))
+        response.status_code = exc.status
+        response.headers["Access-Control-Allow-Origin"] = "null"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    except requests.RequestException:
+        response = jsonify(error="The website could not be reached.")
+        response.status_code = 502
+        response.headers["Access-Control-Allow-Origin"] = "null"
+        return response
 
 @app.post("/api/sync")
 @require_auth
