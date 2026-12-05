@@ -161,7 +161,7 @@ def build_session(
 ) -> requests.Session:
     """Create a requests.Session with transparent retry + exponential backoff.
 
-    backoff_factor=1.0 yields waits of ~1s, 2s, 4s between attempts.
+    backoff_factor=1.0 yields 0s for the first retry, then about 2s, 4s, ...
     """
     session = requests.Session()
     session.headers.update({"User-Agent": user_agent})
@@ -218,14 +218,16 @@ def page_name(url: str) -> str:
 _robots_cache: dict[str, RobotFileParser | None] = {}
 
 
-def robots_allows(session: requests.Session, url: str, user_agent: str) -> bool:
+def robots_allows(
+    session: requests.Session, url: str, user_agent: str, timeout: int = 10
+) -> bool:
     parsed = urlparse(url)
     host = f"{parsed.scheme}://{parsed.netloc}"
 
     if host not in _robots_cache:
         rp: RobotFileParser | None = RobotFileParser()
         try:
-            resp = session.get(f"{host}/robots.txt", timeout=10)
+            resp = session.get(f"{host}/robots.txt", timeout=timeout)
             if resp.status_code >= 400 or not resp.text.strip():
                 rp = None  # no usable robots.txt -> treat as allowed
             else:
@@ -351,7 +353,7 @@ def parse_args(argv=None):
     p.add_argument("--retries", type=int, default=3,
                    help="Max retries per request (default: 3)")
     p.add_argument("--backoff", type=float, default=1.0,
-                   help="Exponential backoff factor (default: 1.0 -> 1s,2s,4s)")
+                   help="Exponential backoff factor (first retry is immediate; default factor: 1.0)")
     p.add_argument("--delay-min", type=float, default=1.0,
                    help="Minimum delay between requests, seconds (default: 1.0)")
     p.add_argument("--delay-max", type=float, default=3.0,
@@ -418,7 +420,7 @@ def main(argv=None) -> int:
         if args.rotate_user_agent:
             session.headers["User-Agent"] = random.choice(USER_AGENT_POOL)
 
-        if not args.ignore_robots and not robots_allows(session, url, args.user_agent):
+        if not args.ignore_robots and not robots_allows(session, url, args.user_agent, args.timeout):
             logger.info(f"{url}\tstatus=SKIPPED_ROBOTS\tbytes=0")
             continue
 
