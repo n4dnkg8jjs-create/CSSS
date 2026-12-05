@@ -55,11 +55,14 @@ until you press **Start sync**.
 
 ## Website viewer
 
-The web panel includes an interactive viewer for approved websites. Employees can
-enter an HTTPS address, open it in the panel, and expand the viewer to full screen.
-The server checks every starting address against `FETCH_ALLOWLIST` and rejects
-nonstandard ports and hosts that resolve to private or internal addresses. The
-viewer is available only when an allowlist is configured.
+The web panel includes an interactive viewer for public websites. Employees can
+enter an HTTP or HTTPS address, open it in the panel, and expand the viewer to
+full screen. The viewer blocks private and internal network destinations.
+
+To restrict viewer start addresses to the same domains used by the sync crawler,
+set `WEBSITE_VIEWER_ALLOWLIST_ONLY=1`; the service then checks URLs against
+`FETCH_ALLOWLIST`. This setting is separate from the hosted sync crawler's
+existing allowlist enforcement.
 
 Some websites send browser headers that prevent them from being embedded; those
 sites may show a blank viewer. The viewer runs the site in a sandboxed frame.
