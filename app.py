@@ -260,6 +260,7 @@ def _resolve_viewer_host(host: str, doh: bool) -> list[str]:
         if cached and cached[0] > now:
             return list(cached[1])
 
+    ttl = 300
     try:
         literal = ipaddress.ip_address(host)
         candidates = [str(literal)]
@@ -302,6 +303,8 @@ def _resolve_viewer_host(host: str, doh: bool) -> list[str]:
             except socket.gaierror as exc:
                 raise ViewerProxyError("The website address could not be resolved.", 400) from exc
 
+    if not candidates:
+        raise ViewerProxyError("The website address has no public DNS records.", 400)
     public = list(dict.fromkeys(address for address in candidates if _is_public_ip(address)))
     if not public:
         raise ViewerProxyError("Private and internal network addresses are blocked.", 403)
@@ -621,6 +624,16 @@ def api_viewer_proxy(token, doh, scheme, host, subpath):
             value = upstream.headers.get(name)
             if value:
                 response.headers[name] = value
+        return response
+    except PermissionError as exc:
+        response = jsonify(error=str(exc))
+        response.status_code = 403
+        response.headers["Access-Control-Allow-Origin"] = "null"
+        return response
+    except ValueError as exc:
+        response = jsonify(error=str(exc))
+        response.status_code = 400
+        response.headers["Access-Control-Allow-Origin"] = "null"
         return response
     except ViewerProxyError as exc:
         response = jsonify(error=str(exc))
