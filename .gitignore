@@ -16,3 +16,4 @@ venv/
 # Secrets - never commit a passphrase or env file
 .env
 *.key
+.venv_run/

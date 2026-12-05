@@ -75,6 +75,26 @@ the port as `127.0.0.1:8000:8000`, so it stays host-only. Do **not** change that
 to `8000:8000` (that would expose it on your LAN). This image is for local use;
 it is not a public-hosting configuration.
 
+## Easiest: one-click launchers (auto-cleanup)
+
+Two double-clickable launchers for macOS that start the panel and **remove their
+own footprint when you quit** (your archive in `./assets` / `./pages` is kept):
+
+- **`run-mac.command`** — builds a throwaway Python virtual environment, runs the
+  panel, opens the browser, and **deletes the venv on exit**. Only lasting
+  requirement is Python 3 itself.
+- **`run-docker.command`** — builds + runs the Docker container, then **removes
+  the container, image, and build cache on exit**. (Docker Desktop itself stays
+  installed — uninstall that manually if you want it gone.)
+
+Double-click either in Finder (or run from Terminal). On first run it asks you to
+set a panel access code, saved to `.env`. Press **Ctrl+C** in the window to stop;
+cleanup runs automatically.
+
+> Note: these scripts clean up *the tool's* footprint, not the Python or Docker
+> runtimes themselves — removing a whole app from a machine shouldn't happen
+> silently from a run script.
+
 ## Security notes
 
 - **Encryption at rest:** with a passphrase, downloads are AES-256-GCM encrypted
