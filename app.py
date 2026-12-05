@@ -231,18 +231,24 @@ def api_viewer_validate():
     except ValueError:
         return jsonify(error="Enter a valid HTTPS website address."), 400
 
-    if (parsed.scheme.lower() != "https" or not host
+    scheme = parsed.scheme.lower()
+    if (scheme not in ("http", "https") or not host
             or parsed.username is not None or parsed.password is not None
-            or port not in (None, 443)):
-        return jsonify(error="The viewer accepts HTTPS websites on the standard port only."), 400
+            or (scheme == "https" and port not in (None, 443))
+            or (scheme == "http" and port not in (None, 80))):
+        return jsonify(error="Enter an HTTP or HTTPS website on its standard port."), 400
 
-    allowed_domains = cs._allowlist()
-    if not allowed_domains or not cs._host_allowed(host, allowed_domains):
-        return jsonify(error="That website is not on this service's allowlist."), 403
+    # Keep viewer policy separate from the sync crawler's allowlist. This can
+    # be turned back on later without changing the employee-facing interface.
+    if os.environ.get("WEBSITE_VIEWER_ALLOWLIST_ONLY") == "1":
+        allowed_domains = cs._allowlist()
+        if not allowed_domains or not cs._host_allowed(host, allowed_domains):
+            return jsonify(error="That website is not on this service's allowlist."), 403
+
     if cs._resolves_to_internal(host):
-        return jsonify(error="That website resolves to a restricted internal address."), 403
+        return jsonify(error="Private and internal network addresses are blocked."), 403
 
-    safe_url = urlunsplit(("https", host, parsed.path or "/", parsed.query, ""))
+    safe_url = urlunsplit((scheme, host, parsed.path or "/", parsed.query, ""))
     return jsonify(url=safe_url, host=host)
 
 
