@@ -57,7 +57,8 @@ until you press **Start sync**.
 
 The web panel includes an interactive viewer for public websites. Employees can
 enter an HTTP or HTTPS address, open it in the panel, and expand the viewer to
-full screen. The viewer blocks private and internal network destinations.
+full screen. Private and internal hosts are blocked as starting addresses. Links
+and redirects inside a site follow normal browser behavior.
 
 To restrict viewer start addresses to the same domains used by the sync crawler,
 set `WEBSITE_VIEWER_ALLOWLIST_ONLY=1`; the service then checks URLs against
