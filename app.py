@@ -155,7 +155,10 @@ def run_sync(urls: list[str], cfg: dict) -> None:
 
         entry = {"url": url}
         try:
-            if not cfg["ignore_robots"] and not cs.robots_allows(
+            ok, reason = cs.is_url_fetchable(url)
+            if not ok:
+                entry.update(status="BLOCKED", bytes=0, error=reason)
+            elif not cfg["ignore_robots"] and not cs.robots_allows(
                 session, url, cfg["user_agent"]
             ):
                 entry.update(status="SKIPPED_ROBOTS", bytes=0)
@@ -242,6 +245,13 @@ def api_sync():
     if cfg["delay_max"] < cfg["delay_min"]:
         cfg["delay_max"] = cfg["delay_min"]
 
+    # In hosted mode, the evasion-oriented toggles have no legitimate purpose and
+    # are a liability, so they are forced off regardless of what the client sent.
+    if os.environ.get("HOSTED") == "1":
+        cfg["insecure"] = False
+        cfg["rotate_user_agent"] = False
+        cfg["ignore_robots"] = False
+
     with _lock:
         _job.update(
             running=True, stop=False, total=len(urls), done=0,
@@ -290,6 +300,15 @@ if __name__ == "__main__":
             "Set it before starting, e.g.:\n"
             "    echo 'PANEL_ACCESS_CODE=your-code-here' > .env\n"
             "    python3 app.py",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+    if os.environ.get("HOSTED") == "1" and not os.environ.get("FETCH_ALLOWLIST", "").strip():
+        print(
+            "ERROR: HOSTED=1 but FETCH_ALLOWLIST is empty.\n"
+            "A hosted instance must be restricted to your own domains. Set, e.g.:\n"
+            "    FETCH_ALLOWLIST=docs.example.com,help.example.com\n"
+            "Refusing to start an unrestricted fetch service.",
             file=sys.stderr,
         )
         raise SystemExit(1)

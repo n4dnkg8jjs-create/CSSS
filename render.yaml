@@ -1,0 +1,27 @@
+# Render deploy config (free tier). Deploy this yourself when ready:
+#   1. Push the repo (done).
+#   2. On render.com: New -> Blueprint -> pick this repo.
+#   3. In the service's Environment, set the values marked "sync: false" below:
+#        PANEL_ACCESS_CODE   your login code
+#        FETCH_ALLOWLIST     YOUR domains, comma-separated (e.g. docs.you.com,help.you.com)
+#        PANEL_SECRET_KEY    any long random string
+#
+# HOSTED=1 turns on enforcement: the app refuses to start until FETCH_ALLOWLIST
+# is set, only fetches those domains, blocks internal addresses, and forces the
+# evasion toggles off. There is no window where it is an open fetch-anything proxy.
+services:
+  - type: web
+    name: content-sync
+    runtime: docker
+    plan: free
+    envVars:
+      - key: HOSTED
+        value: "1"
+      - key: PANEL_HOST
+        value: "0.0.0.0"
+      - key: PANEL_ACCESS_CODE
+        sync: false
+      - key: FETCH_ALLOWLIST
+        sync: false
+      - key: PANEL_SECRET_KEY
+        sync: false

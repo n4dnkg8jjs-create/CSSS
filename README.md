@@ -101,6 +101,28 @@ your home folder.
 > runtimes themselves — removing a whole app from a machine shouldn't happen
 > silently from a run script.
 
+## Hosting it (optional, hardened — deploy it yourself)
+
+For a no-install URL (employees just open a link), the repo includes `render.yaml`
+and a hardened **hosted mode**. It is **deny-by-default**:
+
+- Enabled by `HOSTED=1` (set in `render.yaml`).
+- The app **refuses to start** in hosted mode until `FETCH_ALLOWLIST` is set.
+- It only fetches domains in `FETCH_ALLOWLIST`; everything else returns `BLOCKED`.
+- It blocks internal/private/link-local addresses (SSRF / cloud-metadata guard).
+- It forces TLS verification on and disables User-Agent rotation / robots-bypass.
+
+So there is no state in which a hosted instance is an open "fetch anything" proxy.
+Set your own domains in the host's dashboard (never in the code):
+
+```
+FETCH_ALLOWLIST=docs.yourcompany.com,help.yourcompany.com
+PANEL_ACCESS_CODE=your-login-code
+PANEL_SECRET_KEY=any-long-random-string
+```
+
+Local runs are unaffected by all of this (no `HOSTED` = unrestricted, localhost).
+
 ## Security notes
 
 - **Encryption at rest:** with a passphrase, downloads are AES-256-GCM encrypted

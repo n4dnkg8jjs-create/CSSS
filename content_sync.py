@@ -28,9 +28,11 @@ from __future__ import annotations
 import argparse
 import getpass
 import hashlib
+import ipaddress
 import logging
 import os
 import random
+import socket
 import sys
 import time
 from pathlib import Path
@@ -88,6 +90,63 @@ LOG_FILE = "sync_log.txt"
 
 CHUNK_SIZE = 8192
 DEFAULT_TIMEOUT = 20  # seconds, per request attempt
+
+
+# --------------------------------------------------------------------------- #
+# Hosted-mode safety: domain allowlist + SSRF (internal address) protection.
+#
+# These apply ONLY when the environment variable HOSTED=1 (set by the deploy
+# config). Run locally, the tool is unrestricted. In hosted mode, fetching is
+# DENY-BY-DEFAULT: with no FETCH_ALLOWLIST the app fetches nothing at all (and
+# app.py refuses to start). To use it hosted, set your OWN domains, e.g.:
+#
+#     FETCH_ALLOWLIST=docs.example.com,help.example.com
+#
+# You configure this in the host's dashboard; it never needs to live in the code.
+# --------------------------------------------------------------------------- #
+def _hosted_mode() -> bool:
+    return os.environ.get("HOSTED") == "1"
+
+
+def _allowlist() -> list[str]:
+    raw = os.environ.get("FETCH_ALLOWLIST", "")
+    return [d.strip().lower() for d in raw.split(",") if d.strip()]
+
+
+def _host_allowed(host: str, allowlist: list[str]) -> bool:
+    host = host.lower().rstrip(".")
+    return any(host == d or host.endswith("." + d) for d in allowlist)
+
+
+def _resolves_to_internal(host: str) -> bool:
+    """True if the host resolves to a private/loopback/link-local/reserved IP.
+    Blocks SSRF to internal services and to cloud metadata (169.254.169.254)."""
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except socket.gaierror:
+        return True  # cannot resolve -> treat as unsafe
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if (ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_reserved or ip.is_multicast or ip.is_unspecified):
+            return True
+    return False
+
+
+def is_url_fetchable(url: str) -> tuple[bool, str]:
+    """Return (allowed, reason). Unrestricted unless HOSTED=1, in which case the
+    URL must match FETCH_ALLOWLIST and must not resolve to an internal address."""
+    if not _hosted_mode():
+        return True, ""
+    host = urlparse(url).hostname or ""
+    allowlist = _allowlist()
+    if not allowlist:
+        return False, "no allowlist configured"
+    if not _host_allowed(host, allowlist):
+        return False, "domain not in allowlist"
+    if _resolves_to_internal(host):
+        return False, "blocked internal address"
+    return True, ""
 
 
 # --------------------------------------------------------------------------- #
@@ -364,6 +423,10 @@ def main(argv=None) -> int:
             continue
 
         label = "[url hidden]" if args.no_url_log else url
+        ok, reason = is_url_fetchable(url)
+        if not ok:
+            logger.info(f"{label}\tstatus=BLOCKED\tbytes=0\t({reason})")
+            continue
         try:
             if is_file_link(url):
                 status, size = download_file(session, url, args.timeout, passphrase)
