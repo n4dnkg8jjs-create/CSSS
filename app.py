@@ -218,18 +218,18 @@ def index():
 @app.post("/api/viewer/validate")
 @require_auth
 def api_viewer_validate():
-    """Validate a browser start URL against the configured domain allowlist."""
+    """Validate a browser start URL against the viewer network policy."""
     data = request.get_json(force=True, silent=True) or {}
     raw_url = (data.get("url") or "").strip()
     if not raw_url or any(ch.isspace() for ch in raw_url):
-        return jsonify(error="Enter a valid HTTPS website address."), 400
+        return jsonify(error="Enter a valid HTTP or HTTPS website address."), 400
 
     try:
         parsed = urlsplit(raw_url)
         host = (parsed.hostname or "").lower().rstrip(".")
         port = parsed.port
     except ValueError:
-        return jsonify(error="Enter a valid HTTPS website address."), 400
+        return jsonify(error="Enter a valid HTTP or HTTPS website address."), 400
 
     scheme = parsed.scheme.lower()
     if (scheme not in ("http", "https") or not host
