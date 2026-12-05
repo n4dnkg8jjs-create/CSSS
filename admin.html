@@ -81,6 +81,19 @@
   .flist .fs{color:var(--muted);flex:none}
   .sub{color:var(--muted);font-size:11.5px;margin:-6px 0 10px}
   .hint{font-size:11px;color:var(--muted);margin-top:6px}
+  .modal{position:fixed;inset:0;background:#0009;backdrop-filter:blur(3px);display:none;place-items:center;z-index:50;padding:24px}
+  .modal.open{display:grid}
+  .modal-card{position:relative;max-width:640px;max-height:85vh;overflow:auto;
+    background:linear-gradient(180deg,var(--panel),var(--panel-2));border:1px solid var(--line);border-radius:16px;padding:28px 30px}
+  .modal-close{position:absolute;top:12px;right:16px;background:none;border:none;color:var(--muted);font-size:26px;line-height:1;cursor:pointer;width:auto;padding:0}
+  .modal-close:hover{color:var(--ink)}
+  .guide h2{font-size:17px;text-transform:none;letter-spacing:0;color:var(--ink);margin:0 0 4px}
+  .guide h3{font-size:13px;margin:20px 0 6px;color:var(--brand-2);text-transform:uppercase;letter-spacing:.8px}
+  .guide p,.guide li{color:#c3cede;font-size:13px}
+  .guide ol,.guide ul{margin:6px 0;padding-left:20px}
+  .guide li{margin:4px 0}
+  .guide code{background:#0a0f18;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:12px}
+  .guide b{color:var(--ink)}
 </style>
 </head>
 <body>
@@ -91,6 +104,7 @@
       <h1>Content Synchronization Service</h1>
       <p>Local admin panel · work runs server-side via <code>content_sync.py</code></p>
     </div>
+    <button class="btn-ghost" id="guideBtn" style="margin-left:auto">Guide</button>
   </header>
 
   <div class="grid">
@@ -191,6 +205,64 @@
       </div>
     </section>
   </div>
+
+  <div class="modal" id="guide" aria-hidden="true">
+    <div class="modal-card guide">
+      <button class="modal-close" id="guideClose" aria-label="Close">&times;</button>
+      <h2>How to use Content Sync</h2>
+
+      <h3>What it does</h3>
+      <p>Content Sync archives web content you have access to. You give it a list
+      of web addresses; it saves each <b>web page</b> as an HTML file and each
+      <b>direct file</b> (PDF, image, ZIP…) to disk, retrying and pacing requests
+      so large batches finish reliably. Results land in two folders next to the
+      app: <code>pages/</code> and <code>assets/</code>.</p>
+
+      <h3>Getting started</h3>
+      <ol>
+        <li>Get the app folder (download it, or ask your admin).</li>
+        <li>Double-click <code>run-mac.command</code>. The first time on a Mac,
+        right-click it → <b>Open</b> to clear the security prompt.</li>
+        <li>Enter the <b>access code</b> your admin gave you.</li>
+        <li>Your browser opens the panel at <code>http://127.0.0.1:8000</code>.</li>
+      </ol>
+
+      <h3>Running a sync</h3>
+      <ol>
+        <li>Paste your URLs into the box — <b>one per line</b> (lines starting
+        with <code>#</code> are ignored).</li>
+        <li>Adjust options if needed — the defaults are fine for most jobs.</li>
+        <li>Click <b>Start sync</b>. Nothing runs until you do.</li>
+        <li>Watch the status table for each URL's result and size; find the saved
+        files in the <code>pages/</code> and <code>assets/</code> folders.</li>
+      </ol>
+
+      <h3>Options, briefly</h3>
+      <ul>
+        <li><b>Rotate User-Agent</b> — presents a standard browser identity; only
+        needed for sites that require one.</li>
+        <li><b>Ignore robots.txt</b> — only for sites you are authorized to crawl.</li>
+        <li><b>Disable TLS verification</b> — unsafe; only for a known internal
+        certificate.</li>
+        <li><b>Encrypt at rest</b> — saves files encrypted (<code>.enc</code>)
+        with your passphrase. Keep it safe: a lost passphrase means the files
+        cannot be recovered.</li>
+        <li><b>Hide URLs in log</b> — keeps only status/size in
+        <code>sync_log.txt</code>.</li>
+        <li><b>Retries / backoff / delays / timeout</b> — reliability and pacing.</li>
+      </ul>
+
+      <h3>Recovering encrypted files</h3>
+      <p>If encryption was on, recover files later with
+      <code>python3 decrypt.py pages/*.enc assets/*.enc</code> — you'll be asked
+      for the passphrase.</p>
+
+      <h3>Stopping &amp; removing</h3>
+      <p>Press <b>Ctrl+C</b> in the Terminal window to stop the panel. To remove
+      the tool entirely, double-click <code>uninstall.command</code> and follow
+      the prompts.</p>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -273,6 +345,11 @@ $("start").onclick = start;
 $("stop").onclick = stop;
 $("encrypt").addEventListener("change", e => {
   $("passwrap").style.display = e.target.checked ? "block" : "none";
+});
+$("guideBtn").onclick = () => $("guide").classList.add("open");
+$("guideClose").onclick = () => $("guide").classList.remove("open");
+$("guide").addEventListener("click", e => {
+  if (e.target.id === "guide") $("guide").classList.remove("open");
 });
 loadFiles();
 </script>
