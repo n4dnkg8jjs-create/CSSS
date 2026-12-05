@@ -229,7 +229,7 @@
       Public websites are available. Internal and private addresses are blocked.
     </div>
     <div class="viewer-empty" id="viewerEmpty">
-      <div><strong>Your workspace for approved websites</strong><span>Enter a public website address to get started.</span></div>
+      <div><strong>Your workspace for public websites</strong><span>Enter a public website address to get started.</span></div>
     </div>
     <iframe class="viewer-frame" id="siteFrame" title="Website viewer" hidden
       sandbox="allow-scripts allow-forms allow-downloads" allow="fullscreen" referrerpolicy="no-referrer"></iframe>
@@ -479,7 +479,7 @@ async function loadFiles(){
 
 async function openSite(){
   const raw = $("siteUrl").value.trim();
-  $("viewerStatus").textContent = "Checking allowlist…";
+  $("viewerStatus").textContent = "Checking address…";
   $("openSite").disabled = true;
   try{
     const response = await fetch("/api/viewer/validate",{
