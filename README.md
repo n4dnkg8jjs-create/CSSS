@@ -91,6 +91,12 @@ Double-click either in Finder (or run from Terminal). On first run it asks you t
 set a panel access code, saved to `.env`. Press **Ctrl+C** in the window to stop;
 cleanup runs automatically.
 
+**To remove the tool entirely** — double-click **`uninstall.command`**. It stops
+any running panel and deletes the virtualenv, archived files, logs, and `.env`.
+It then offers to delete the whole project folder too. Both steps need typed
+confirmation (`REMOVE`, then `DELETE-ALL`), and it refuses to run against `/` or
+your home folder.
+
 > Note: these scripts clean up *the tool's* footprint, not the Python or Docker
 > runtimes themselves — removing a whole app from a machine shouldn't happen
 > silently from a run script.
