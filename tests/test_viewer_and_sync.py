@@ -69,7 +69,7 @@ class ViewerAndSyncTests(unittest.TestCase):
         )
         parser.feed('<html><head></head><body><a href="../start">Open</a></body></html>')
         result = parser.get_html()
-        self.assertIn("/api/viewer/proxy/signed-token/1/https/example.com/docs/start", result)
+        self.assertIn("/api/viewer/proxy/signed-token/1/https/example.com/start", result)
         self.assertIn("window.fetch", result)
 
     def test_sync_form_values_reach_the_worker_configuration(self):
