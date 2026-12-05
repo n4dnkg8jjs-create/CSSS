@@ -67,6 +67,27 @@
   .btn-soft{background:rgba(255,255,255,.05);color:var(--ink);border:1px solid var(--line);padding:13px 16px}
   .btn-soft:hover:not(:disabled){background:rgba(255,255,255,.08)}
 
+  /* ---------- website viewer ---------- */
+  .viewer-card{margin-bottom:20px}
+  .viewer-top{display:flex;align-items:center;gap:12px;margin-bottom:15px}
+  .viewer-title{font-size:15px;font-weight:620;letter-spacing:-.01em;margin:0}
+  .viewer-subtitle{font-size:12px;color:var(--faint);margin:3px 0 0}
+  .viewer-toolbar{display:flex;gap:9px;align-items:center}
+  input[type=url]{flex:1;min-width:0;background:var(--inset);border:1px solid var(--line);color:var(--ink);
+    border-radius:var(--r-sm);padding:11px 13px;font:inherit;outline:none;transition:border-color .15s,box-shadow .15s}
+  input[type=url]:focus{border-color:var(--accent);background:#0b0f17;box-shadow:0 0 0 3.5px rgba(117,147,255,.16)}
+  input[type=url]::placeholder{color:#55607a}
+  .viewer-status{min-height:20px;margin:8px 2px 10px;color:var(--faint);font-size:11.5px}
+  .viewer-frame{width:100%;height:500px;display:block;border:1px solid var(--line);border-radius:12px;background:#fff}
+  .viewer-empty{height:280px;display:grid;place-items:center;text-align:center;padding:26px;
+    color:var(--faint);border:1px dashed var(--line-2);border-radius:12px;background:var(--surface-2)}
+  .viewer-empty strong{display:block;color:var(--dim);font-size:13px;font-weight:600;margin-bottom:5px}
+  .viewer-empty span{font-size:12px}
+  .viewer-frame[hidden],.viewer-empty[hidden]{display:none}
+  .viewer-card:fullscreen{background:var(--bg);padding:20px;overflow:auto}
+  .viewer-card:fullscreen .viewer-frame{height:calc(100vh - 150px)}
+  @media(max-width:600px){.viewer-toolbar{flex-wrap:wrap}.viewer-toolbar input{flex-basis:100%}.viewer-frame{height:380px}}
+
   /* ---------- layout ---------- */
   .grid{display:grid;grid-template-columns:392px 1fr;gap:20px;align-items:start}
   @media(max-width:900px){.grid{grid-template-columns:1fr}}
@@ -189,6 +210,30 @@
       Guide
     </button>
   </header>
+
+  <section class="card viewer-card" id="viewerCard" aria-labelledby="viewerTitle">
+    <div class="viewer-top">
+      <div>
+        <h2 class="viewer-title" id="viewerTitle">Website viewer</h2>
+        <p class="viewer-subtitle">Open an approved HTTPS site and use it right here.</p>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn btn-ghost" id="fullscreenViewer" type="button" disabled>Full screen</button>
+    </div>
+    <div class="viewer-toolbar">
+      <input type="url" id="siteUrl" autocomplete="url" placeholder="https://docs.example.com"
+        aria-label="Website address" />
+      <button class="btn btn-soft" id="openSite" type="button">Open site</button>
+    </div>
+    <div class="viewer-status" id="viewerStatus" role="status" aria-live="polite">
+      Available websites are limited to the service allowlist.
+    </div>
+    <div class="viewer-empty" id="viewerEmpty">
+      <div><strong>Your workspace for approved websites</strong><span>Enter an allowlisted HTTPS address to get started.</span></div>
+    </div>
+    <iframe class="viewer-frame" id="siteFrame" title="Allowlisted website" hidden
+      sandbox="allow-scripts allow-forms allow-downloads" allow="fullscreen" referrerpolicy="no-referrer"></iframe>
+  </section>
 
   <div class="grid">
     <!-- CONFIG -->
@@ -431,6 +476,49 @@ async function loadFiles(){
   $("assets").innerHTML = render(d.assets, "assets");
   $("pages").innerHTML  = render(d.pages, "pages");
 }
+
+async function openSite(){
+  const raw = $("siteUrl").value.trim();
+  $("viewerStatus").textContent = "Checking allowlist…";
+  $("openSite").disabled = true;
+  try{
+    const response = await fetch("/api/viewer/validate",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({url:raw})
+    });
+    const data = await response.json();
+    if(!response.ok) throw new Error(data.error || "This website cannot be opened.");
+    $("siteFrame").src = data.url;
+    $("siteFrame").hidden = false;
+    $("viewerEmpty").hidden = true;
+    $("fullscreenViewer").disabled = false;
+    $("viewerStatus").textContent = "Opening " + data.host + ". Some websites block embedded viewing.";
+  }catch(error){
+    $("viewerStatus").textContent = error.message || "Could not open this website.";
+  }finally{
+    $("openSite").disabled = false;
+  }
+}
+
+$("openSite").onclick = openSite;
+$("siteUrl").addEventListener("keydown", event => {
+  if(event.key === "Enter") openSite();
+});
+$("siteFrame").addEventListener("load", () => {
+  if(!$("siteFrame").hidden) $("viewerStatus").textContent = "Website loaded. If the view is blank, the site may block embedding.";
+});
+$("fullscreenViewer").onclick = async () => {
+  try{
+    if(!document.fullscreenElement) await $("viewerCard").requestFullscreen();
+    else await document.exitFullscreen();
+  }catch(error){
+    $("viewerStatus").textContent = "Full screen is unavailable in this browser.";
+  }
+};
+document.addEventListener("fullscreenchange", () => {
+  $("fullscreenViewer").textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
+});
 
 $("start").onclick = start;
 $("stop").onclick = stop;
