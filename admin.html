@@ -215,7 +215,7 @@
     <div class="viewer-top">
       <div>
         <h2 class="viewer-title" id="viewerTitle">Website viewer</h2>
-        <p class="viewer-subtitle">Open an approved HTTPS site and use it right here.</p>
+        <p class="viewer-subtitle">Open any public website and use it right here.</p>
       </div>
       <div class="spacer"></div>
       <button class="btn btn-ghost" id="fullscreenViewer" type="button" disabled>Full screen</button>
@@ -226,12 +226,12 @@
       <button class="btn btn-soft" id="openSite" type="button">Open site</button>
     </div>
     <div class="viewer-status" id="viewerStatus" role="status" aria-live="polite">
-      Available websites are limited to the service allowlist.
+      Public websites are available. Internal and private addresses are blocked.
     </div>
     <div class="viewer-empty" id="viewerEmpty">
-      <div><strong>Your workspace for approved websites</strong><span>Enter an allowlisted HTTPS address to get started.</span></div>
+      <div><strong>Your workspace for approved websites</strong><span>Enter a public website address to get started.</span></div>
     </div>
-    <iframe class="viewer-frame" id="siteFrame" title="Allowlisted website" hidden
+    <iframe class="viewer-frame" id="siteFrame" title="Website viewer" hidden
       sandbox="allow-scripts allow-forms allow-downloads" allow="fullscreen" referrerpolicy="no-referrer"></iframe>
   </section>
 
