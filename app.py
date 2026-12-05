@@ -27,8 +27,8 @@ import time
 from pathlib import Path
 
 import requests
-from flask import (Flask, jsonify, redirect, render_template_string, request,
-                   send_from_directory, session)
+from flask import (Flask, abort, jsonify, redirect, render_template_string,
+                   request, send_from_directory, session)
 
 import content_sync as cs
 
@@ -182,8 +182,12 @@ def run_sync(urls: list[str], cfg: dict) -> None:
                     status, size = cs.fetch_page(session, url, cfg["timeout"], pw)
                     entry["kind"] = "page"
                 entry.update(status=status, bytes=size)
-        except requests.RequestException as exc:
-            entry.update(status="ERROR", bytes=0, error=exc.__class__.__name__)
+        except Exception as exc:
+            # Surface the real reason (SSL, timeout, connection, etc.) instead of
+            # a bare class name, and never let one bad URL kill the whole run.
+            detail = str(exc).strip() or exc.__class__.__name__
+            entry.update(status="ERROR", bytes=0,
+                         error=f"{exc.__class__.__name__}: {detail}"[:240])
 
         label = "[url hidden]" if cfg["no_url_log"] else url
         with open(cs.LOG_FILE, "a", encoding="utf-8") as fh:
@@ -297,11 +301,32 @@ def api_files():
         if not d.exists():
             return []
         return [
-            {"name": f.name, "bytes": f.stat().st_size}
+            {"name": f.name, "bytes": f.stat().st_size,
+             "enc": f.name.endswith(".enc")}
             for f in sorted(d.iterdir())
             if f.is_file()
         ]
     return jsonify(assets=listing(cs.ASSET_DIR), pages=listing(cs.PAGE_DIR))
+
+
+@app.get("/view/pages/<path:name>")
+@require_auth
+def view_page(name):
+    """Open an archived page in the browser (rendered). Encrypted files can't be
+    viewed in place — they come down as a download instead."""
+    if name.endswith(".enc"):
+        return send_from_directory(cs.PAGE_DIR, name, as_attachment=True)
+    return send_from_directory(cs.PAGE_DIR, name)
+
+
+@app.get("/dl/<kind>/<path:name>")
+@require_auth
+def download_archived(kind, name):
+    """Download an archived asset or page."""
+    d = {"assets": cs.ASSET_DIR, "pages": cs.PAGE_DIR}.get(kind)
+    if d is None:
+        abort(404)
+    return send_from_directory(d, name, as_attachment=True)
 
 
 if __name__ == "__main__":

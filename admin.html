@@ -144,7 +144,8 @@
   .flist{list-style:none;margin:0;padding:0;max-height:210px;overflow:auto;display:flex;flex-direction:column;gap:6px}
   .flist li{display:flex;justify-content:space-between;gap:10px;padding:8px 11px;
     border:1px solid var(--line);border-radius:9px;font-size:12px;background:var(--surface-2)}
-  .flist .fn{font-family:ui-monospace,Menlo,monospace;word-break:break-all;color:var(--ink)}
+  .flist .fn{font-family:ui-monospace,Menlo,monospace;word-break:break-all;color:var(--ink);text-decoration:none}
+  .flist a.fn:hover{color:var(--accent);text-decoration:underline}
   .flist .fs{color:var(--faint);flex:none;font-variant-numeric:tabular-nums}
   .flist .empty{padding:18px 0;border:none}
 
@@ -415,11 +416,20 @@ async function poll(){
 
 async function loadFiles(){
   const d = await (await fetch("/api/files")).json();
-  const render = arr => arr.length
-    ? arr.map(f=>`<li><span class="fn">${f.name}</span><span class="fs">${fmtBytes(f.bytes)}</span></li>`).join("")
+  const render = (arr, kind) => arr.length
+    ? arr.map(f=>{
+        const dl = `/dl/${kind}/${encodeURIComponent(f.name)}`;
+        let link;
+        if (kind === "pages" && !f.enc) {
+          link = `<a class="fn" href="/view/pages/${encodeURIComponent(f.name)}" target="_blank" rel="noopener" title="Open in browser">${f.name}</a>`;
+        } else {
+          link = `<a class="fn" href="${dl}" title="Download">${f.name}${f.enc?' 🔒':''}</a>`;
+        }
+        return `<li>${link}<span class="fs">${fmtBytes(f.bytes)}</span></li>`;
+      }).join("")
     : `<li class="empty">empty</li>`;
-  $("assets").innerHTML = render(d.assets);
-  $("pages").innerHTML  = render(d.pages);
+  $("assets").innerHTML = render(d.assets, "assets");
+  $("pages").innerHTML  = render(d.pages, "pages");
 }
 
 $("start").onclick = start;
