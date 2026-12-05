@@ -12,7 +12,7 @@ documentation sites).
 | `content_sync.py` | The sync engine + CLI |
 | `app.py` | Flask backend for the web admin panel |
 | `admin.html` | Admin panel (readable source) |
-| `admin.min.html` | Packed/minified build served to users (regenerate with `build.py`) |
+| `admin.min.html` | Legacy packed build; the app serves `admin.html` |
 | `build.py` | Produces `admin.min.html` from `admin.html` |
 | `secure_store.py` | AES-256-GCM encryption helpers |
 | `decrypt.py` | Recovers encrypted `.enc` files |
@@ -52,6 +52,17 @@ Every CLI feature is a control in the panel: URL list, User-Agent + rotation,
 robots.txt, TLS toggle, encryption + passphrase, hide-URLs-in-log, retries,
 backoff, delays, timeout, with a live progress/status view. Nothing is fetched
 until you press **Start sync**.
+
+## Website viewer
+
+The web panel includes an interactive viewer for approved websites. Employees can
+enter an HTTPS address, open it in the panel, and expand the viewer to full screen.
+The server checks every starting address against `FETCH_ALLOWLIST` and rejects
+nonstandard ports and hosts that resolve to private or internal addresses. The
+viewer is available only when an allowlist is configured.
+
+Some websites send browser headers that prevent them from being embedded; those
+sites may show a blank viewer. The viewer runs the site in a sandboxed frame.
 
 ## Run with Docker (local)
 
